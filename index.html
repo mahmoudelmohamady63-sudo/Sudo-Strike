@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-color=1.0, user-scalable=no">
+    <title>Flappy Bird HD Smooth</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        body, html {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #4ec0ca;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        canvas {
+            display: block;
+            box-shadow: 0 0 30px rgba(0,0,0,0.6);
+            max-width: 100%;
+            max-height: 100%;
+            aspect-ratio: 720 / 1280;
+        }
+    </style>
+</head>
+<body>
+
+    <canvas id="gameCanvas" width="720" height="1280"></canvas>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d", { alpha: false });
+
+// معرفات إعلانات AdMob الخاصة بك والمستخرجة بدقة
+const ADMOB_BANNER_ID = 'ca-app-pub-1051744026108354/2445816077';
+
+// دالة تهيئة وإظهار إعلان البانر عند تشغيل اللعبة على الموبايل
+function initAdMob() {
+    document.addEventListener('deviceready', () => {
+        if (typeof admob !== 'undefined') {
+            // تهيئة الإعلان بالمعرف الخاص بك أسفل الشاشة
+            admob.banner.show({
+                id: ADMOB_BANNER_ID,
+                position: 'bottom',
+                size: 'smart'
+            }).catch(err => console.log('AdMob Error: ', err));
+        }
+    }, false);
+}
+
+// تشغيل نظام تهيئة الإعلانات فورا
+initAdMob();
+
+// نظام الصوت الرقمي
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+function playSound(type) {
+    if (!audioCtx) return;
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+
+    if (type === 'jump') {
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(450, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(700, audioCtx.currentTime + 0.08);
+        gain.gain.setValueAtTime(0.04, audioCtx.currentTime);
+        gain.gain.linearRampToValueAtTime(0.001, audioCtx.currentTime + 0.08);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.08);
+    } else if (type === 'score') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(580, audioCtx.currentTime);
+        osc.frequency.setValueAtTime(880, audioCtx.currentTime + 0.07);
+        gain.gain.setValueAtTime(0.04, audioCtx.currentTime);
+        gain.gain.linearRampToValueAtTime(0.001, audioCtx.currentTime + 0.2);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.2);
+    } else if (type === 'hit') {
+        osc.type = 'triangle'; 
+        osc.frequency.setValueAtTime(220, audioCtx.currentTime);
+        osc.frequency.linearRampToValueAtTime(50, audioCtx.currentTime + 0.15);
+        gain.gain.setValueAtTime(0.06, audioCtx.currentTime);
+        gain.gain.linearRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.15);
+    }
+}
+
+const STATES = { START: 0, PLAYING: 1, GAMEOVER: 2 };
+let currentState = STATES.START;
+
+let score = 0;
+let highScore = parseInt(localStorage.getItem("flappy_high_v4")) || 0;
+let gameFrame = 0;
+
+let lastTime = 0;
+let pipeSpawnTimer = 0;
+
+// مصفوفة السحاب متناسبة مع أبعاد الـ 720
+let clouds = [
+    { x: 50, y: 200, scale: 0.9, speed: 0.4 },
+    { x: 400, y: 350, scale: 0.7, speed: 0.2 },
+    { x: 750, y: 120, scale: 1.1, speed: 0.5 }
+];
+
+function drawCloud(x, y, scale) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    
+    let cloudGrad = ctx.createLinearGradient(0, -30, 0, 30);
+    cloudGrad.addColorStop(0, "#ffffff");
+    cloudGrad.addColorStop(1, "#d5e4eb");
+    
+    ctx.fillStyle = cloudGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, 30, Math.PI * 0.5, Math.PI * 1.5);
+    ctx.arc(20, -20, 35, Math.PI * 1.0, Math.PI * 1.8);
+    ctx.arc(65, -25, 40, Math.PI * 1.3, Math.PI * 2.0);
+    ctx.arc(110, -5, 30, Math.PI * 1.6, Math.PI * 2.4);
+    ctx.arc(125, 10, 25, Math.PI * 1.7, Math.PI * 0.5);
+    ctx.lineTo(0, 30);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+}
+
+const background = {
+    color: "#4ec0ca",
+    draw: function(dt) {
+        ctx.fillStyle = this.color;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        
+        clouds.forEach(cloud => {
+            if (currentState === STATES.PLAYING) {
+                cloud.x -= cloud.speed * dt;
+                if (cloud.x + 200 * cloud.scale < 0) {
+                    cloud.x = canvas.width + 50;
+                    cloud.y = 100 + Math.random() * 250;
+                }
+            }
+            drawCloud(cloud.x, cloud.y, cloud.scale);
+        });
+    }
+};
+
+const ground = {
+    height: 200, 
+    x: 0,
+    speed: 3, 
+    draw: function() {
+        ctx.fillStyle = "#73bf2e";
+        ctx.fillRect(this.x, canvas.height - this.height, canvas.width * 2, 30);
+        
+        ctx.fillStyle = "#ded895";
+        ctx.fillRect(this.x, canvas.height - this.height + 30, canvas.width * 2, this.height - 30);
+        
+        ctx.strokeStyle = "#539e1d";
+        ctx.lineWidth = 6;
+        for (let i = 0; i < canvas.width * 2; i += 45) {
+            ctx.beginPath();
+            ctx.moveTo(this.x + i, canvas.height - this.height + 30);
+            ctx.lineTo(this.x + i - 20, canvas.height - this.height);
+            ctx.stroke();
+        }
+        
+        ctx.strokeStyle = "#000";
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(0, canvas.height - this.height);
+        ctx.lineTo(canvas.width, canvas.height - this.height);
+        ctx.stroke();
+    },
+    update: function(dt) {
+        if (currentState === STATES.PLAYING) {
+            this.x = (this.x - this.speed * dt) % canvas.width;
+        }
+    }
+};
+
+const bird = {
+    x: 180, 
+    y: 540,
+    radius: 30, 
+    gravity: 0.9,
+    velocity: 0,
+    jumpForce: -15.5,
+    rotation: 0,
+    
+    draw: function() {
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        ctx.rotate(this.rotation);
+
+        let birdGrad = ctx.createRadialGradient(-7, -7, 3, 0, 0, this.radius);
+        birdGrad.addColorStop(0, "#fff475");
+        birdGrad.addColorStop(1, "#bfa513");
+        ctx.fillStyle = birdGrad;
+        ctx.strokeStyle = "#000";
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#fff";
+        ctx.beginPath();
+        ctx.arc(12, -10, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        
+        ctx.fillStyle = "#000";
+        ctx.beginPath();
+        ctx.arc(16, -10, 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        let beakGrad = ctx.createLinearGradient(18, 0, 45, 0);
+        beakGrad.addColorStop(0, "#f75324");
+        beakGrad.addColorStop(1, "#ba320d");
+        ctx.fillStyle = beakGrad;
+        ctx.beginPath();
+        ctx.moveTo(18, -4);
+        ctx.lineTo(45, 4);
+        ctx.lineTo(18, 12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        let flap = (currentState === STATES.PLAYING) ? Math.sin(gameFrame * 0.4) * 9 : Math.sin(gameFrame * 0.1) * 6;
+        ctx.fillStyle = "#fff";
+        ctx.beginPath();
+        ctx.ellipse(-12, 4 + flap/2, 14, 10 + flap, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.restore();
+    },
+    
+    jump: function() {
+        this.velocity = this.jumpForce;
+        this.rotation = -0.3;
+        playSound('jump');
+    },
+    
+    update: function(dt) {
+        if (currentState === STATES.START) {
+            this.y = 540 + Math.sin(gameFrame * 0.1) * 18;
+            this.rotation = 0;
+        } else {
+            this.velocity += this.gravity * dt;
+            this.y += this.velocity * dt;
+            
+            if (this.velocity >= 3) {
+                this.rotation = Math.min(Math.PI / 2, this.rotation + 0.07 * dt);
+            } else {
+                this.rotation = Math.max(-0.3, this.rotation - 0.02 * dt);
+            }
+            
+            if (this.y + this.radius >= canvas.height - ground.height) {
+                this.y = canvas.height - ground.height - this.radius;
+                endGame();
+            }
+            if (this.y - this.radius <= 0) {
+                this.y = this.radius;
+                this.velocity = 0;
+            }
+        }
+    },
+    reset: function() {
+        this.y = 540;
+        this.velocity = 0;
+        this.rotation = 0;
+    }
+};
+
+let pipes = [];
+const pipeSettings = {
+    width: 140, 
+    gap: 320,   
+    spawnInterval: 1800, 
+    speed: 3 
+};
+
+function spawnPipe() {
+    const minHeight = 150;
+    const maxHeight = canvas.height - ground.height - pipeSettings.gap - 150;
+    const topHeight = Math.floor(Math.random() * (maxHeight - minHeight + 1)) + minHeight;
+    const bottomHeight = canvas.height - ground.height - topHeight - pipeSettings.gap;
+
+    pipes.push({
+        x: canvas.width,
+        top: topHeight,
+        bottom: bottomHeight,
+        passed: false
+    });
+}
+
+function drawPipes() {
+    pipes.forEach(function(pipe) {
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = "#000";
+
+        let pipeGrad = ctx.createLinearGradient(pipe.x, 0, pipe.x + pipeSettings.width, 0);
+        pipeGrad.addColorStop(0, "#4d8c1e");
+        pipeGrad.addColorStop(0.2, "#73bf2e");
+        pipeGrad.addColorStop(0.7, "#99e653");
+        pipeGrad.addColorStop(1, "#366314");
+
+        // الأنبوب العلوي
+        ctx.fillStyle = pipeGrad;
+        ctx.fillRect(pipe.x, 0, pipeSettings.width, pipe.top);
+        ctx.strokeRect(pipe.x, -10, pipeSettings.width, pipe.top + 10);
+        
+        ctx.fillRect(pipe.x - 8, pipe.top - 50, pipeSettings.width + 16, 50);
+        ctx.strokeRect(pipe.x - 8, pipe.top - 50, pipeSettings.width + 16, 50);
+
+        // الأنبوب السفلي
+        const bottomY = canvas.height - ground.height - pipe.bottom;
+        ctx.fillRect(pipe.x, bottomY, pipeSettings.width, pipe.bottom);
+        ctx.strokeRect(pipe.x, bottomY, pipeSettings.width, pipe.bottom + 10);
+        
+        ctx.fillRect(pipe.x - 8, bottomY, pipeSettings.width + 16, 50);
+        ctx.strokeRect(pipe.x - 8, bottomY, pipeSettings.width + 16, 50);
+    });
+}
+
+function updatePipes(dt, elapsedMs) {
+    if (currentState !== STATES.PLAYING) return;
+
+    pipeSpawnTimer += elapsedMs;
+    if (pipeSpawnTimer >= pipeSettings.spawnInterval) {
+        spawnPipe();
+        pipeSpawnTimer = 0;
+    }
+
+    for (let i = pipes.length - 1; i >= 0; i--) {
+        pipes[i].x -= pipeSettings.speed * dt;
+
+        if (
+            bird.x + bird.radius > pipes[i].x &&
+            bird.x - bird.radius < pipes[i].x + pipeSettings.width
+        ) {
+            if (bird.y - bird.radius < pipes[i].top || bird.y + bird.radius > canvas.height - ground.height - pipes[i].bottom) {
+                endGame();
+            }
+        }
+
+        if (!pipes[i].passed && pipes[i].x + pipeSettings.width / 2 < bird.x) {
+            score++;
+            pipes[i].passed = true;
+            if (score > highScore) {
+                highScore = score;
+                localStorage.setItem("flappy_high_v4", highScore);
+            }
+            playSound('score');
+        }
+
+        if (pipes[i].x + pipeSettings.width + 40 < 0) {
+            pipes.splice(i, 1);
+        }
+    }
+}
+
+function drawUI() {
+    ctx.strokeStyle = "#000";
+    ctx.fillStyle = "#fff";
+    ctx.textAlign = "center";
+    
+    if (currentState === STATES.START) {
+        ctx.lineWidth = 10;
+        ctx.font = "bold 80px sans-serif";
+        ctx.strokeText("FLAPPY BIRD", canvas.width / 2, 300);
+        ctx.fillText("FLAPPY BIRD", canvas.width / 2, 300);
+
+        ctx.font = "40px sans-serif";
+        ctx.lineWidth = 6;
+        ctx.strokeText("إلمس الشاشة للبدء", canvas.width / 2, 700);
+        ctx.fillText("إلمس الشاشة للبدء", canvas.width / 2, 700);
+        
+        ctx.fillStyle = "rgba(255,255,255,0.6)";
+        ctx.beginPath(); ctx.arc(canvas.width / 2, 800, 25, 0, Math.PI * 2); ctx.fill();
+    } 
+    
+    if (currentState === STATES.PLAYING) {
+        ctx.lineWidth = 8;
+        ctx.font = "bold 100px sans-serif";
+        ctx.strokeText(score, canvas.width / 2, 180);
+        ctx.fillText(score, canvas.width / 2, 180);
+    } 
+    
+    if (currentState === STATES.GAMEOVER) {
+        ctx.lineWidth = 10;
+        ctx.fillStyle = "#f75324";
+        ctx.font = "bold 80px sans-serif";
+        ctx.strokeText("GAME OVER", canvas.width / 2, 300);
+        ctx.fillText("GAME OVER", canvas.width / 2, 300);
+
+        ctx.fillStyle = "#ded895";
+        ctx.strokeStyle = "#533812";
+        ctx.lineWidth = 8;
+        ctx.fillRect(90, 400, 540, 320);
+        ctx.strokeRect(90, 400, 540, 320);
+
+        ctx.fillStyle = "#533812";
+        ctx.font = "bold 32px sans-serif";
+        ctx.textAlign = "right";
+        ctx.fillText("النتيجة الحالية", 590, 470);
+        ctx.fillText("أعلى نتيجة تاريخية", 590, 600);
+
+        ctx.font = "bold 55px sans-serif";
+        ctx.fillText(score, 590, 535);
+        ctx.fillText(highScore, 590, 665);
+        
+        ctx.textAlign = "left";
+        ctx.font = "bold 32px sans-serif";
+        ctx.fillText("الميدالية", 130, 470);
+        
+        if (score >= 10) {
+            let medalColor = "#cd7f32";
+            if (score >= 20) medalColor = "#c0c0c0";
+            if (score >= 30) medalColor = "#ffd700";
+            
+            ctx.fillStyle = medalColor;
+            ctx.strokeStyle = "#533812";
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            ctx.arc(180, 570, 45, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            
+            ctx.fillStyle = "#fff";
+            ctx.font = "35px sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText("★", 180, 582);
+        } else {
+            ctx.fillStyle = "rgba(83,56,18,0.4)";
+            ctx.font = "italic 28px sans-serif";
+            ctx.fillText("لا يوجد", 130, 550);
+        }
+        
+        ctx.fillStyle = "#fff";
+        ctx.strokeStyle = "#000";
+        ctx.lineWidth = 6;
+        ctx.font = "36px sans-serif";
+        ctx.textAlign = "center";
+        ctx.strokeText("انقر لإعادة اللعب مرة أخرى", canvas.width / 2, 780);
+        ctx.fillText("انقر لإعادة اللعب مرة أخرى", canvas.width / 2, 780);
+    }
+}
+
+function endGame() {
+    if (currentState === STATES.PLAYING) {
+        currentState = STATES.GAMEOVER;
+        playSound('hit');
+    }
+}
+
+function resetGame() {
+    score = 0;
+    pipes = [];
+    bird.reset();
+    pipeSpawnTimer = 0;
+    currentState = STATES.PLAYING;
+}
+
+function handleTouchStart(e) {
+    if (e) e.preventDefault();
+
+    if (currentState === STATES.START) {
+        currentState = STATES.PLAYING;
+        bird.jump();
+    } else if (currentState === STATES.PLAYING) {
+        bird.jump();
+    } else if (currentState === STATES.GAMEOVER) {
+        resetGame();
+    }
+}
+
+canvas.addEventListener("touchstart", handleTouchStart, { passive: false });
+window.addEventListener("keydown", function(e) {
+    if (e.code === "Space" || e.code === "ArrowUp") handleTouchStart();
+});
+
+function loop(timestamp) {
+    if (!lastTime) lastTime = timestamp;
+    
+    let elapsedMs = timestamp - lastTime;
+    if (elapsedMs > 100) elapsedMs = 16.666; 
+    
+    let dt = elapsedMs / 16.666; 
+    lastTime = timestamp;
+
+    gameFrame++;
+    
+    background.draw(dt);
+    updatePipes(dt, elapsedMs);
+    drawPipes();
+    ground.update(dt);
+    ground.draw();
+    bird.update(dt);
+    bird.draw();
+    drawUI();
+    
+    requestAnimationFrame(loop);
+}
+
+requestAnimationFrame(function(timestamp) {
+    loop(timestamp);
+});
+</script>
+
+</body>
+</html>

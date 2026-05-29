@@ -1,0 +1,33 @@
+<?xml version='1.0' encoding='utf-8'?>
+<widget id="com.physics.calculator.flappy" version="1.0.0" xmlns="http://www.w3.org/ns/widgets" xmlns:cdv="http://cordova.apache.org/ns/1.0">
+    <name>Flappy Bird HD Smooth</name>
+    
+    <description>
+        A smooth physics-based Flappy Bird game with dynamic difficulty and high-definition canvas rendering.
+    </description>
+    
+    <author email="developer@example.com" href="https://github.com">
+        Scientific Programmer
+    </author>
+    
+    <content src="index.html" />
+    
+    <preference name="Orientation" value="portrait" />
+    <preference name="Fullscreen" value="true" />
+    <preference name="BackgroundColor" value="0xff4ec0ca" />
+
+    <platform name="android">
+        <allow-intent href="market:*" />
+        <preference name="ScrollEnabled" value="false" />
+        <preference name="AndroidXEnabled" value="true" />
+    </platform>
+
+    <plugin name="cordova-plugin-whitelist" spec="1.3.5" />
+    <plugin name="cordova-plugin-admob-plus" spec="1.28.0">
+        <variable name="APP_ID_ANDROID" value="ca-app-pub-1051744026108354~5202306503" />
+    </plugin>
+
+    <allow-navigation href="*" />
+    <allow-intent href="http://*/*" />
+    <allow-intent href="https://*/*" />
+</widget>
