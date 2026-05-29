@@ -1,0 +1,23 @@
+workflows:
+  android-build:
+    name: Sudo Strike Android Build
+    max_build_duration: 60
+    instance_type: linux_x2
+    environment:
+      node: 20
+      java: 17
+    triggering:
+      events:
+        - push
+    scripts:
+      - name: Install Cordova
+        script: |
+          npm install -g cordova
+      - name: Setup Android Platform
+        script: |
+          cordova platform add android
+      - name: Build APK Release
+        script: |
+          cordova build android --release --no-telemetry
+    artifacts:
+      - platforms/android/app/build/outputs/apk/release/*.apk
